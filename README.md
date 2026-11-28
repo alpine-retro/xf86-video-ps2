@@ -14,7 +14,7 @@ so every pixmap is owned by this driver:
 
 | EXA hook | GS operation |
 | --- | --- |
-| `PrepareSolid` / `Solid` | `DRM_GS_OP_SOLID`, a triangle strip filling a rectangle |
+| `PrepareSolid` / `Solid` | `DRM_GS_OP_SOLID` through the `DRM_GS_ACCEL` ioctl |
 | `PrepareCopy` / `Copy` | `DRM_GS_OP_COPY`, a local-to-local BLT with overlap-safe `TRXPOS.DIR` |
 | `UploadToScreen` | `DRM_GS_OP_UPLOAD` over the GIF |
 | `DownloadFromScreen` | `DRM_GS_OP_DOWNLOAD` over VIF1 |
@@ -36,7 +36,11 @@ visible.
 * A fixed mode taken from the connector's mode list (the gs-drm
   connector offers 576x460 PAL and 640x480 among others).  The screen
   framebuffer is a scanout BO, set with `drmModeSetCrtc`; there is no
-  page flipping, so updates appear at the next block handler run.
+  page flipping, so updates appear at the next block handler run.  The
+  screen BO is bound as `DRM_GS_RESOURCE_SCANOUT`, so the kernel treats
+  it as GPU-resident and never re-uploads it behind the driver's back;
+  the driver seeds it once at start-up and every later flush goes
+  through `DRM_GS_OP_UPLOAD`.
 * 640x480x32 needs about 1.2 MB of the 4 MB GS local memory; larger
   modes may not fit together with offscreen pixmaps.
 * `DRM_GS_OP_SPRITE` and `DRM_GS_OP_DRAW` are reserved in the UAPI but
@@ -58,24 +62,34 @@ loops, so every object must be assembled with the GNU as workaround
 
 ## Kernel side
 
-`kernel/0001-drm-gs-2d-accel.patch` contains the kernel changes:
+The driver speaks the merged `gs-drm` interface in `/shared/linux-mips`
+(commit `78973b0e5`, branch `ps2-7.4-port`):
 
-* `include/uapi/drm/gs_drm.h`: `DRM_GS_BIND` and an op-based
-  `DRM_GS_SUBMIT` (`UPLOAD`, `DOWNLOAD`, `COPY`, `SOLID`), plus
-  `GET_PARAM` for VRAM size and scanout geometry.
-* `drivers/gpu/drm/gs/gs_accel.c`: GIF packet building, solid fills,
-  BLTs, host transfers and the VIF1 download path.
-* `gs_ioctl.c`, `gs_gem.h`, `gs_vram.c`, `gs_drm.c`, `gs_plane.c`,
-  `gs_transfer.c`: bind ioctl, per-buffer geometry, scanout handling and
-  serialisation of the shared GIF packet buffer.
+* `DRM_GS_RESOURCE_CREATE` (0x03) binds a GEM buffer to GS local memory
+  and returns `vram_offset`/`vram_size`; `DRM_GS_RESOURCE_SCANOUT` marks
+  the screen buffer GPU-resident.
+* `DRM_GS_ACCEL` (0x05) carries the two-dimensional operations
+  (`UPLOAD`, `DOWNLOAD`, `COPY`, `SOLID`) with the 12-field layout this
+  driver was written against.  The operation is synchronous: GS local
+  memory holds the result when the ioctl returns.
+* `DRM_GS_GET_PARAM` for VRAM size and scanout geometry.  `SUBMIT`
+  (0x02, three-dimensional display lists), `WAIT_SEQ` (0x06) and
+  `BO_MARK` (0x07) are mirrored in `src/ps2_drm.h` for the planned GLX
+  work but unused here.
 
-The patch is relative to the gs-drm working tree as of the snapshot in
-`/shared/gs-baseline-1335` (13:35), not to upstream `HEAD`; the merged
-result lives in `/shared/linux-mips-2d`.  Apply it on top of that state:
+The older op-based UAPI (`DRM_GS_BIND`, an `op` field in
+`DRM_GS_SUBMIT`) only exists in `/shared/linux-mips-2d`; this driver no
+longer speaks it.  `kernel/0001-drm-gs-2d-accel.patch` is kept as the
+historical patch that UAPI came from.
+
+### Building on this machine
+
+The X headers come from an unpacked `xserver-xorg-dev` package under
+`/tmp/xorgdev`, which does not pull in pixman, so the include path has to
+be given explicitly:
 
 ```sh
-cd /shared/linux-mips-2d
-git apply /shared/xf86-video-ps2/kernel/0001-drm-gs-2d-accel.patch
+make CPPFLAGS="-I/usr/include/pixman-1"
 ```
 
 Build the module (the PS2 toolchain needs the `elf32lr5900` emulation):

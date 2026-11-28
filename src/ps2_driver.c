@@ -386,12 +386,20 @@ static ps2_pixmap *ps2_screen_create(ps2_driver *ps2)
 		return NULL;
 	}
 
-	if (ps2_drm_bind(ps2->fd, pix, DRM_GS_BIND_SCANOUT)) {
+	if (ps2_drm_bind(ps2->fd, pix, DRM_GS_RESOURCE_SCANOUT)) {
 		xf86DrvMsg(pScrn->scrnIndex, X_ERROR,
 			   "failed to bind the screen buffer\n");
 		ps2_screen_destroy(ps2, pix);
 		return NULL;
 	}
+
+	/*
+	 * A resident scanout buffer is never uploaded by the kernel again, so
+	 * seed GS local memory here before the mode is set; the shadow copy is
+	 * the zeroed buffer we just allocated.
+	 */
+	pix->cpu_dirty = TRUE;
+	ps2_sync_to_gpu(ps2, pix);
 
 	if (ps2_drm_fb_create(ps2->fd, pix->handle, pix->width, pix->height,
 			      pix->pitch, &pix->fb_id)) {

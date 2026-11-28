@@ -29,38 +29,38 @@ ps2_pixmap *ps2_pixmap_of(PixmapPtr pPixmap)
 /* Make the shadow copy match GS local memory. */
 void ps2_sync_to_cpu(ps2_driver *ps2, ps2_pixmap *pix)
 {
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 
 	if (!pix || !pix->bound || !pix->vram_dirty)
 		return;
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_DOWNLOAD;
-	submit.bo_handle = pix->handle;
-	submit.src_x = 0;
-	submit.src_y = 0;
-	submit.width = pix->width;
-	submit.height = pix->height;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_DOWNLOAD;
+	accel.bo_handle = pix->handle;
+	accel.src_x = 0;
+	accel.src_y = 0;
+	accel.width = pix->width;
+	accel.height = pix->height;
 
-	if (ps2_drm_submit(ps2->fd, &submit) == 0)
+	if (ps2_drm_accel(ps2->fd, &accel) == 0)
 		pix->vram_dirty = FALSE;
 }
 
 /* Make GS local memory match the shadow copy. */
 void ps2_sync_to_gpu(ps2_driver *ps2, ps2_pixmap *pix)
 {
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 
 	if (!pix || !pix->bound || !pix->cpu_dirty)
 		return;
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_UPLOAD;
-	submit.bo_handle = pix->handle;
-	submit.width = pix->width;
-	submit.height = pix->height;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_UPLOAD;
+	accel.bo_handle = pix->handle;
+	accel.width = pix->width;
+	accel.height = pix->height;
 
-	if (ps2_drm_submit(ps2->fd, &submit) == 0) {
+	if (ps2_drm_accel(ps2->fd, &accel) == 0) {
 		pix->cpu_dirty = FALSE;
 		pix->vram_dirty = TRUE;
 	}
@@ -182,7 +182,7 @@ static void ps2_solid(PixmapPtr pPixmap, int x1, int y1, int x2, int y2)
 {
 	ps2_driver *ps2 = PS2PTR(pPixmap->drawable.pScreen);
 	ps2_pixmap *pix = ps2->solid_dst;
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 	int err;
 
 	if (!pix)
@@ -199,16 +199,16 @@ static void ps2_solid(PixmapPtr pPixmap, int x1, int y1, int x2, int y2)
 	if (x1 >= x2 || y1 >= y2)
 		return;
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_SOLID;
-	submit.bo_handle = pix->handle;
-	submit.x = x1;
-	submit.y = y1;
-	submit.width = x2 - x1;
-	submit.height = y2 - y1;
-	submit.color = ps2->solid_color;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_SOLID;
+	accel.bo_handle = pix->handle;
+	accel.x = x1;
+	accel.y = y1;
+	accel.width = x2 - x1;
+	accel.height = y2 - y1;
+	accel.color = ps2->solid_color;
 
-	err = ps2_drm_submit(ps2->fd, &submit);
+	err = ps2_drm_accel(ps2->fd, &accel);
 	if (err) {
 		ps2_fill_rect(pix, x1, y1, x2, y2, ps2->solid_color);
 		pix->cpu_dirty = TRUE;
@@ -252,7 +252,7 @@ static void ps2_copy(PixmapPtr pDst, int srcX, int srcY, int dstX, int dstY,
 	ps2_driver *ps2 = PS2PTR(pDst->drawable.pScreen);
 	ps2_pixmap *dst = ps2->copy_dst;
 	ps2_pixmap *src = ps2->copy_src;
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 	int err;
 
 	if (!src || !dst)
@@ -276,18 +276,18 @@ static void ps2_copy(PixmapPtr pDst, int srcX, int srcY, int dstX, int dstY,
 		return;
 	}
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_COPY;
-	submit.bo_handle = dst->handle;
-	submit.src_handle = src->handle;
-	submit.x = dstX;
-	submit.y = dstY;
-	submit.src_x = srcX;
-	submit.src_y = srcY;
-	submit.width = width;
-	submit.height = height;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_COPY;
+	accel.bo_handle = dst->handle;
+	accel.src_handle = src->handle;
+	accel.x = dstX;
+	accel.y = dstY;
+	accel.src_x = srcX;
+	accel.src_y = srcY;
+	accel.width = width;
+	accel.height = height;
 
-	err = ps2_drm_submit(ps2->fd, &submit);
+	err = ps2_drm_accel(ps2->fd, &accel);
 	if (err) {
 		ps2_copy_software(ps2, dst, dstX, dstY, src, srcX, srcY,
 				  width, height);
@@ -315,7 +315,7 @@ static Bool ps2_upload_to_screen(PixmapPtr pDst, int x, int y, int width,
 {
 	ps2_driver *ps2 = PS2PTR(pDst->drawable.pScreen);
 	ps2_pixmap *pix = ps2_pixmap_of(pDst);
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 	int i;
 
 	if (!pix || !pix->bound || width <= 0 || height <= 0)
@@ -331,17 +331,17 @@ static Bool ps2_upload_to_screen(PixmapPtr pDst, int x, int y, int width,
 		memcpy(pix->ptr + (y + i) * pix->pitch + x * 4,
 		       src + i * src_pitch, width * 4);
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_UPLOAD;
-	submit.bo_handle = pix->handle;
-	submit.x = x;
-	submit.y = y;
-	submit.src_x = x;
-	submit.src_y = y;
-	submit.width = width;
-	submit.height = height;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_UPLOAD;
+	accel.bo_handle = pix->handle;
+	accel.x = x;
+	accel.y = y;
+	accel.src_x = x;
+	accel.src_y = y;
+	accel.width = width;
+	accel.height = height;
 
-	if (ps2_drm_submit(ps2->fd, &submit)) {
+	if (ps2_drm_accel(ps2->fd, &accel)) {
 		pix->cpu_dirty = TRUE;
 		return FALSE;
 	}
@@ -354,7 +354,7 @@ static Bool ps2_download_from_screen(PixmapPtr pSrc, int x, int y, int width,
 {
 	ps2_driver *ps2 = PS2PTR(pSrc->drawable.pScreen);
 	ps2_pixmap *pix = ps2_pixmap_of(pSrc);
-	struct drm_gs_submit submit;
+	struct drm_gs_accel accel;
 	int i;
 
 	if (!pix || !pix->bound || width <= 0 || height <= 0)
@@ -366,17 +366,17 @@ static Bool ps2_download_from_screen(PixmapPtr pSrc, int x, int y, int width,
 	if (pix->cpu_dirty)
 		ps2_sync_to_gpu(ps2, pix);
 
-	memset(&submit, 0, sizeof(submit));
-	submit.op = DRM_GS_OP_DOWNLOAD;
-	submit.bo_handle = pix->handle;
-	submit.x = x;
-	submit.y = y;
-	submit.src_x = x;
-	submit.src_y = y;
-	submit.width = width;
-	submit.height = height;
+	memset(&accel, 0, sizeof(accel));
+	accel.op = DRM_GS_OP_DOWNLOAD;
+	accel.bo_handle = pix->handle;
+	accel.x = x;
+	accel.y = y;
+	accel.src_x = x;
+	accel.src_y = y;
+	accel.width = width;
+	accel.height = height;
 
-	if (ps2_drm_submit(ps2->fd, &submit))
+	if (ps2_drm_accel(ps2->fd, &accel))
 		return FALSE;
 
 	for (i = 0; i < height; i++)

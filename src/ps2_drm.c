@@ -40,18 +40,19 @@ int ps2_drm_get_param(int fd, uint32_t param, uint32_t *value)
 
 int ps2_drm_bind(int fd, struct ps2_pixmap *pix, uint32_t flags)
 {
-	struct drm_gs_bind args;
+	struct drm_gs_resource_create args;
 	int err;
 
 	memset(&args, 0, sizeof(args));
-	args.handle = pix->handle;
+	args.bo_handle = pix->handle;
 	args.flags = flags;
-	args.psm = pix->psm;
 	args.width = pix->width;
 	args.height = pix->height;
+	args.psm = pix->psm;
+	/* tbw is derived from the pitch, which is the authoritative stride. */
 	args.pitch = pix->pitch;
 
-	err = ioctl(fd, DRM_IOCTL_GS_BIND, &args);
+	err = ioctl(fd, DRM_IOCTL_GS_RESOURCE_CREATE, &args);
 	if (err)
 		return -errno;
 
@@ -63,9 +64,14 @@ int ps2_drm_bind(int fd, struct ps2_pixmap *pix, uint32_t flags)
 	return 0;
 }
 
-int ps2_drm_submit(int fd, struct drm_gs_submit *submit)
+/*
+ * Two-dimensional operations are synchronous in this kernel: the DMA
+ * transfer has completed when the ioctl returns, so the caller's idea of
+ * which copy is current can be updated without a separate fence.
+ */
+int ps2_drm_accel(int fd, struct drm_gs_accel *accel)
 {
-	int err = ioctl(fd, DRM_IOCTL_GS_SUBMIT, submit);
+	int err = ioctl(fd, DRM_IOCTL_GS_ACCEL, accel);
 
 	return err ? -errno : 0;
 }
