@@ -1,0 +1,18 @@
+# Minimal configuration for the PlayStation 2 GS driver.
+# Install ps2_drv.so in /usr/lib/xorg/modules/drivers/ first.
+
+Section "Device"
+    Identifier  "PS2 GS"
+    Driver      "ps2"
+    # By default the driver probes /dev/dri/card0..card7 for a gs-drm node.
+    # Option    "Device" "/dev/dri/card0"
+EndSection
+
+Section "Screen"
+    Identifier  "Screen0"
+    Device      "PS2 GS"
+    DefaultDepth 24
+    SubSection "Display"
+        Depth 24
+    EndSubSection
+EndSection
